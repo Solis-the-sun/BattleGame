@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Mini RPG Battle</title>
+<style>
+  :root{
+    --bg:#0b1020;
+    --panel:#0f1724;
+    --accent:#7dd3fc;
+    --muted:#94a3b8;
+    --hp-good:#34d399;
+    --hp-bad:#ef4444;
+    --card:#0b1220;
+  }
+  *{box-sizing:border-box;font-family:Inter,Segoe UI,system-ui,Arial;}
+  body{
+    margin:0;
+    background:linear-gradient(180deg,var(--bg),#071021 80%);
+    color:#e6eef8;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    min-height:100vh;
+    padding:20px;
+  }
+
+  .game {
+    width:920px;
+    max-width:96vw;
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.15));
+    border-radius:12px;
+    padding:18px;
+    box-shadow: 0 10px 30px rgba(2,6,23,0.7);
+    display:grid;
+    grid-template-columns: 1fr 360px;
+    gap:16px;
+  }
+
+  /* LEFT: battlefield */
+  .battlefield{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border-radius:10px;
+    padding:16px;
+    min-height:420px;
+    position:relative;
+    overflow:hidden;
+  }
+
+  .arena {
+    position:relative;
+    height:360px;
+    border-radius:8px;
+    background:
+      radial-gradient(400px 120px at 20% 80%, rgba(255,255,255,0.02), transparent 10%),
+      linear-gradient(180deg,#07213a, #0b1b2b 60%);
+    display:flex;
+    align-items:end;
+    justify-content:space-between;
+    padding:24px;
+  }
+
+  .character {
+    width:170px;
+    text-align:center;
+    position:relative;
+  }
+
+  .sprite {
+    width:130px;
+    height:130px;
+    margin:0 auto 8px;
+    border-radius:12px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-weight:700;
+    font-size:28px;
+    box-shadow: 0 6px 18px rgba(2,6,23,0.6);
+    position:relative;
+    overflow:visible;
+  }
+
+  /* simple color styles for player vs enemy */
+  .player .sprite{
+    background:linear-gradient(180deg,#20365a,#0f3a5a);
+    transform-origin:center;
+  }
+  .enemy .sprite{
+    background:linear-gradient(180deg,#5a2020,#5a0f24);
+  }
+
+  .name {font-size:14px;color:var(--muted); margin-bottom:6px;}
+  .hpbar {
+    height:14px;
+    background:rgba(255,255,255,0.06);
+    border-radius:10px;
+    overflow:hidden;
+  }
+  .hp {
+    height:100%;
+    width:100%;
+    background:linear-gradient(90deg,var(--hp-good), #10b981);
+    transition: width 500ms linear;
+  }
+  .hp.low { background:linear-gradient(90deg,var(--hp-bad), #ef4444); }
+
+  /* HUD on right */
+  .hud{
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(0,0,0,0.08));
+    border-radius:10px;padding:14px; display:flex;flex-direction:column; gap:12px;
+  }
+  .panel{
+    background:var(--panel);
+    border-radius:8px;
+    padding:12px;
+  }
+  .actions {display:grid;grid-template-columns:repeat(2,1fr); gap:10px;}
+  button.action {
+    padding:12px 10px;border-radius:8px;border:0;background:#0e1726;color:#dbeafe;
+    cursor:pointer; font-weight:600;
+    box-shadow: 0 6px 18px rgba(2,6,23,0.6);
+  }
+  button.action:active { transform:translateY(2px); }
+  button.action[disabled]{opacity:0.45; cursor:not-allowed;}
+
+  .log {height:150px; overflow:auto; padding:8px; background:#06101a; border-radius:6px; font-size:13px; color:var(--muted);}
+  .center {display:flex; gap:8px; align-items:center; justify-content:center;}
+  .big {font-size:18px; font-weight:700;}
+
+  /* attack projectile */
+  .projectile {
+    position:absolute;
+    width:20px;height:20px;border-radius:50%;
+    background:linear-gradient(180deg,#fef08a,#fb923c);
+    box-shadow: 0 6px 16px rgba(251,146,60,0.6);
+    pointer-events:none;
+    transform:translate(-50%,-50%) scale(1);
+  }
+
+  /* flash effect on hit */
+  .hit-flash {
+    position:absolute; inset:0; border-radius:8px; background:rgba(255,255,255,0.08);
+    pointer-events:none; animation:flash 220ms ease-out;
+  }
+  @keyframes flash { from {opacity:1;} to {opacity:0;} }
+
+  /* damage number */
+  .damage {
+    position:absolute; font-weight:800; font-size:20px; color:#ffd8d8; text-shadow:0 2px 6px rgba(0,0,0,0.6);
+    transform:translate(-50%,-50%); pointer-events:none; animation:rise 900ms ease-out forwards;
+  }
+  @keyframes rise { 0%{opacity:1; transform:translate(-50%,0) scale(1);} 100%{opacity:0; transform:translate(-50%,-70px) scale(1.1);} }
+
+  /* small responsive tweaks */
+  @media (max-width:760px){
+    .game { grid-template-columns: 1fr; }
+    .hud { order:2; }
+  }
+
+  /* victory overlay */
+  .overlay{
+    position:absolute; inset:0; display:flex; align-items:center; justify-content:center; z-index:60;
+  }
+  .overlay .card{
+    background:linear-gradient(180deg,#071022,#081428);
+    border-radius:12px; padding:18px 22px; text-align:center; box-shadow:0 18px 40px rgba(2,6,23,0.8);
+  }
+  .small-muted { color:var(--muted); font-size:13px; }
+</style>
+</head>
+<body>
+  <div class="game" id="game">
+    <div class="battlefield">
+      <div class="arena" id="arena">
+        <div class="character player" id="playerChar">
+          <div class="sprite" id="playerSprite">YOU</div>
+          <div class="name big">Hero</div>
+          <div class="hpbar" style="margin-top:8px;">
+            <div class="hp" id="playerHP" style="width:100%"></div>
+          </div>
+        </div>
+
+        <div class="character enemy" id="enemyChar">
+          <div class="sprite" id="enemySprite">ORC</div>
+          <div class="name big">Enemy</div>
+          <div class="hpbar" style="margin-top:8px;">
+            <div class="hp" id="enemyHP" style="width:100%"></div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;">
+        <div class="panel" style="display:flex; gap:12px; align-items:center; justify-content:space-between;">
+          <div>
+            <div class="small-muted">Turn:</div>
+            <div id="turnText" class="big">Player</div>
+          </div>
+          <div>
+            <div class="small-muted">Round:</div>
+            <div id="roundNum" class="big">1</div>
+          </div>
+          <div>
+            <div class="small-muted">Enemy Mood:</div>
+            <div id="enemyState" class="big">Neutral</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="hud">
+      <div class="panel">
+        <div style="display:flex; gap:12px; align-items:center; justify-content:space-between;">
+          <div><div class="small-muted">Player Level</div><div class="big" id="playerLevel">1</div></div>
+          <div><div class="small-muted">Enemy Level</div><div class="big" id="enemyLevel">1</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="small-muted" style="margin-bottom:8px;">Actions</div>
+        <div class="actions">
+          <button class="action" id="btnAttack">Attack</button>
+          <button class="action" id="btnMagic">Magic</button>
+          <button class="action" id="btnHeal">Heal</button>
+          <button class="action" id="btnDefend">Defend</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="small-muted">Battle Log</div>
+        <div class="log" id="log"></div>
+      </div>
+
+      <div class="panel center" style="margin-top:auto;">
+        <button class="action" id="btnRestart" style="background:linear-gradient(90deg,#7c3aed,#06b6d4);">Restart</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/*
+  Mini RPG battle game
+  - Turn-based
+  - Player actions: Attack, Magic, Heal, Defend
+  - Simple animations: projectile, hit flash, damage numbers
+  - Single-file; drop into rpg-battle.html and open in browser
+*/
+
+const state = {
+  player: {maxHP: 120, hp:120, atk:18, mag:26, def:false, level:1},
+  enemy:  {maxHP: 110, hp:110, atk:16, mag:18, def:false, level:1},
+  turn: 'player',
+  round: 1,
+  busy: false
+};
+
+const elements = {
+  playerHP: document.getElementById('playerHP'),
+  enemyHP: document.getElementById('enemyHP'),
+  log: document.getElementById('log'),
+  turnText: document.getElementById('turnText'),
+  roundNum: document.getElementById('roundNum'),
+  enemyState: document.getElementById('enemyState'),
+  arena: document.getElementById('arena'),
+  playerSprite: document.getElementById('playerSprite'),
+  enemySprite: document.getElementById('enemySprite'),
+  btnAttack: document.getElementById('btnAttack'),
+  btnMagic: document.getElementById('btnMagic'),
+  btnHeal: document.getElementById('btnHeal'),
+  btnDefend: document.getElementById('btnDefend'),
+  btnRestart: document.getElementById('btnRestart')
+};
+
+function log(text){
+  const el = document.createElement('div');
+  el.textContent = text;
+  elements.log.prepend(el);
+}
+
+function pct(current, max){
+  return Math.max(0, Math.min(100, Math.round((current/max)*100)));
+}
+
+function updateUI(){
+  elements.playerHP.style.width = pct(state.player.hp, state.player.maxHP) + '%';
+  elements.enemyHP.style.width = pct(state.enemy.hp, state.enemy.maxHP) + '%';
+  elements.playerHP.classList.toggle('low', state.player.hp / state.player.maxHP < 0.3);
+  elements.enemyHP.classList.toggle('low', state.enemy.hp / state.enemy.maxHP < 0.3);
+  elements.turnText.textContent = state.turn === 'player' ? 'Player' : 'Enemy';
+  elements.roundNum.textContent = state.round;
+  elements.enemyState.textContent = state.enemy.def ? 'Defending' : 'Neutral';
+  // disable actions when not player's turn or busy
+  const disable = state.turn !== 'player' || state.busy;
+  [elements.btnAttack, elements.btnMagic, elements.btnHeal, elements.btnDefend].forEach(b=>b.disabled = disable);
+}
+
+function sleep(ms){ return new Promise(res=>setTimeout(res, ms)); }
+
+/* animation helpers */
+function spawnProjectile(fromEl, toEl, opts = {}) {
+  // compute source and target coordinates relative to arena
+  const arenaRect = elements.arena.getBoundingClientRect();
+  const fromRect = fromEl.getBoundingClientRect();
+  const toRect = toEl.getBoundingClientRect();
+  const startX = fromRect.left + fromRect.width/2 - arenaRect.left;
+  const startY = fromRect.top + fromRect.height/2 - arenaRect.top;
+  const endX = toRect.left + toRect.width/2 - arenaRect.left;
+  const endY = toRect.top + toRect.height/2 - arenaRect.top;
+
+  const p = document.createElement('div');
+  p.className = 'projectile';
+  p.style.left = startX + 'px';
+  p.style.top  = startY + 'px';
+  elements.arena.appendChild(p);
+
+  // animate using requestAnimationFrame for smoothness
+  return new Promise(resolve=>{
+    const dur = opts.duration || 500;
+    const start = performance.now();
+    function frame(t){
+      const tnorm = Math.min(1, (t - start) / dur);
+      // simple ease-out
+      const ease = 1 - Math.pow(1 - tnorm, 3);
+      const x = startX + (endX - startX) * ease;
+      const y = startY + (endY - startY) * ease - Math.sin(ease * Math.PI) * 40;
+      p.style.left = x + 'px';
+      p.style.top  = y + 'px';
+      p.style.transform = `translate(-50%,-50%) scale(${1 - 0.25*tnorm})`;
+      if(tnorm < 1) requestAnimationFrame(frame);
+      else {
+        p.remove();
+        resolve();
+      }
+    }
+    requestAnimationFrame(frame);
+  });
+}
+
+function spawnDamageText(x, y, text) {
+  const el = document.createElement('div');
+  el.className = 'damage';
+  el.style.left = x + 'px';
+  el.style.top  = y + 'px';
+  el.textContent = text;
+  elements.arena.appendChild(el);
+  setTimeout(()=>el.remove(), 900);
+}
+
+function flashTarget(targetEl){
+  const flash = document.createElement('div');
+  flash.className = 'hit-flash';
+  targetEl.appendChild(flash);
+  setTimeout(()=>flash.remove(), 220);
+}
+
+function getCenterOf(el){
+  const arenaRect = elements.arena.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
+  return {
+    x: (r.left + r.width/2) - arenaRect.left,
+    y: (r.top + r.height/2) - arenaRect.top
+  };
+}
+
+/* combat logic */
+async function playerAttack(isMagic=false){
+  if(state.busy) return;
+  state.busy = true;
+  updateUI();
+
+  const atk = isMagic ? state.player.mag : state.player.atk;
+  const variance = Math.floor((Math.random()*7) - 3); // -3..+3
+  const damage = Math.max(1, Math.round(atk + variance) - (state.enemy.def ? 6 : 0));
+  log(`Player uses ${isMagic ? 'Magic' : 'Attack'} for ${damage} damage!`);
+
+  // projectile from player to enemy
+  await spawnProjectile(elements.playerSprite, elements.enemySprite, {duration: 520});
+  flashTarget(elements.enemySprite);
+  const pt = getCenterOf(elements.enemySprite);
+  spawnDamageText(pt.x, pt.y - 30, '-' + damage);
+  state.enemy.hp = Math.max(0, state.enemy.hp - damage);
+  await sleep(300);
+  checkEnd();
+  state.enemy.def = false; // def ends after taking turn
+  nextTurn();
+  state.busy = false;
+  updateUI();
+}
+
+async function playerHeal(){
+  if(state.busy) return;
+  state.busy = true;
+  updateUI();
+  const heal = Math.round(18 + Math.random()*10);
+  log(`Player casts Heal for ${heal} HP.`);
+  // simple glow: spawn a warm projectile that goes to player
+  await spawnProjectile(elements.playerSprite, elements.playerSprite, {duration:380});
+  state.player.hp = Math.min(state.player.maxHP, state.player.hp + heal);
+  const pt = getCenterOf(elements.playerSprite);
+  spawnDamageText(pt.x, pt.y - 30, '+' + heal);
+  await sleep(400);
+  nextTurn();
+  state.busy = false;
+  updateUI();
+}
+
+async function playerDefend(){
+  state.player.def = true;
+  log('Player braces for incoming attacks (Defend).');
+  nextTurn();
+  updateUI();
+}
+
+/* enemy AI - simple */
+async function enemyAction(){
+  if(state.busy) return;
+  state.busy = true;
+  updateUI();
+  await sleep(600);
+  // choose action using simple heuristics
+  let choice;
+  if(state.enemy.hp < state.enemy.maxHP * 0.25 && Math.random() < 0.6) choice = 'heal';
+  else if(state.player.def && Math.random() < 0.5) choice = 'magic';
+  else {
+    const r = Math.random();
+    choice = r < 0.6 ? 'attack' : r < 0.85 ? 'magic' : 'defend';
+  }
+
+  if(choice === 'attack' || choice === 'magic'){
+    const isMagic = choice === 'magic';
+    const atk = isMagic ? state.enemy.mag : state.enemy.atk;
+    const variance = Math.floor((Math.random()*7) - 3);
+    const base = Math.max(1, Math.round(atk + variance));
+    const postDef = state.player.def ? Math.max(1, base - 6) : base;
+    const damage = postDef;
+    log(`Enemy uses ${isMagic ? 'Magic' : 'Attack'} and deals ${damage} damage!`);
+    await spawnProjectile(elements.enemySprite, elements.playerSprite, {duration:520});
+    flashTarget(elements.playerSprite);
+    const pt = getCenterOf(elements.playerSprite);
+    spawnDamageText(pt.x, pt.y - 30, '-' + damage);
+    state.player.hp = Math.max(0, state.player.hp - damage);
+    await sleep(350);
+    state.player.def = false;
+  } else if(choice === 'heal'){
+    const heal = Math.round(10 + Math.random()*16);
+    log(`Enemy drinks a potion and recovers ${heal} HP.`);
+    await spawnProjectile(elements.enemySprite, elements.enemySprite, {duration:380});
+    state.enemy.hp = Math.min(state.enemy.maxHP, state.enemy.hp + heal);
+    const pt = getCenterOf(elements.enemySprite);
+    spawnDamageText(pt.x, pt.y - 30, '+' + heal);
+    await sleep(350);
+  } else if(choice === 'defend'){
+    state.enemy.def = true;
+    log('Enemy braces for defense.');
+    await sleep(350);
+  }
+
+  checkEnd();
+  state.round++;
+  state.turn = 'player';
+  state.busy = false;
+  updateUI();
+}
+
+/* turn management */
+function nextTurn(){
+  // after player action, call enemyAction if enemy still alive
+  if(state.enemy.hp <= 0) return;
+  state.turn = 'enemy';
+  updateUI();
+  setTimeout(()=> { if(state.turn === 'enemy') enemyAction(); }, 600);
+}
+
+function checkEnd(){
+  if(state.player.hp <= 0){
+    state.player.hp = 0;
+    updateUI();
+    endGame('lose');
+  } else if(state.enemy.hp <= 0){
+    state.enemy.hp = 0;
+    updateUI();
+    endGame('win');
+  }
+}
+
+/* end screen */
+function endGame(result){
+  state.busy = true;
+  // create overlay
+  const overlay = document.createElement('div');
+  overlay.className = 'overlay';
+  overlay.innerHTML = `
+    <div class="card">
+      <div style="font-size:22px;font-weight:800;margin-bottom:6px;">
+        ${result === 'win' ? 'Victory!' : 'Defeated...'}
+      </div>
+      <div class="small-muted" style="margin-bottom:12px;">
+        ${result === 'win' ? 'You vanquished the enemy.' : 'You fell in battle. Try again.'}
+      </div>
+      <div style="display:flex;gap:10px;justify-content:center;">
+        <button class="action" id="closeOverlay">Close</button>
+        <button class="action" id="restartOverlay">Restart</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('game').appendChild(overlay);
+  document.getElementById('closeOverlay').addEventListener('click', ()=>{
+    overlay.remove();
+    state.busy = false;
+    updateUI();
+  });
+  document.getElementById('restartOverlay').addEventListener('click', ()=>{
+    overlay.remove();
+    restart();
+  });
+}
+
+/* controls */
+elements.btnAttack.addEventListener('click', ()=> playerAttack(false));
+elements.btnMagic.addEventListener('click', ()=> playerAttack(true));
+elements.btnHeal.addEventListener('click', ()=> playerHeal());
+elements.btnDefend.addEventListener('click', ()=> { playerDefend(); });
+elements.btnRestart.addEventListener('click', restart);
+
+function restart(){
+  state.player.maxHP = 120;
+  state.player.hp = 120;
+  state.player.atk = 18; state.player.mag = 26; state.player.def = false;
+  state.enemy.maxHP = 110;
+  state.enemy.hp = 110;
+  state.enemy.atk = 16; state.enemy.mag = 18; state.enemy.def = false;
+  state.turn = 'player';
+  state.round = 1;
+  state.busy = false;
+  elements.log.innerHTML = '';
+  log('A new battle begins!');
+  updateUI();
+}
+
+/* initialise */
+restart();
+log('Welcome! Use the actions to fight the enemy. Simple animations are included.');
+</script>
+</body>
+</html>
